@@ -18,7 +18,7 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [filters, setFilters] = useState({
-    order: "viewCount",
+    order: "date",
     duration: "medium",
   });
 

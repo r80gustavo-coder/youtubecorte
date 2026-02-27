@@ -1,9 +1,10 @@
 import { formatCompactNumber } from "@/lib/utils";
-import { Play, ThumbsUp, MessageCircle, Eye, TrendingUp, Copy, Check, Bookmark, Trash2 } from "lucide-react";
+import { Play, ThumbsUp, MessageCircle, Eye, TrendingUp, Copy, Check, Bookmark, Trash2, Sparkles, Loader2 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import React, { useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { GoogleGenAI } from "@google/genai";
 
 interface VideoCardProps {
   video: any;
@@ -15,6 +16,9 @@ interface VideoCardProps {
 export const VideoCard: React.FC<VideoCardProps> = ({ video, onSave, isSaved = false, onRemove }) => {
   const [copied, setCopied] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [generating, setGenerating] = useState(false);
+  const [opusPrompt, setOpusPrompt] = useState<string | null>(null);
+  const [promptCopied, setPromptCopied] = useState(false);
   
   // Handle both raw YouTube API format and our Supabase saved format
   const stats = video.statistics || {
@@ -27,6 +31,7 @@ export const VideoCard: React.FC<VideoCardProps> = ({ video, onSave, isSaved = f
     title: video.title,
     channelTitle: video.channel_title,
     publishedAt: video.published_at,
+    description: video.description || "",
     thumbnails: { high: { url: video.thumbnail_url } }
   };
   
@@ -51,6 +56,59 @@ export const VideoCard: React.FC<VideoCardProps> = ({ video, onSave, isSaved = f
     navigator.clipboard.writeText(url);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleCopyPrompt = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (opusPrompt) {
+      navigator.clipboard.writeText(opusPrompt);
+      setPromptCopied(true);
+      setTimeout(() => setPromptCopied(false), 2000);
+    }
+  };
+
+  const handleGeneratePrompt = async (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (generating) return;
+    
+    setGenerating(true);
+    try {
+      const apiKey = process.env.GEMINI_API_KEY;
+      if (!apiKey) {
+        alert("GEMINI_API_KEY não configurada.");
+        return;
+      }
+
+      const ai = new GoogleGenAI({ apiKey });
+      const model = ai.models;
+
+      const prompt = `
+        Atue como um estrategista de conteúdo viral.
+        Analise o título e descrição deste vídeo do YouTube e crie um prompt OTIMIZADO para ser usado no Opus Clip (ou ferramentas similares de IA).
+        
+        O objetivo é encontrar os momentos de maior retenção, ganchos virais e conselhos práticos sobre sucesso, mentalidade e riqueza.
+        
+        Título do Vídeo: ${snippet.title}
+        Descrição: ${snippet.description?.slice(0, 500)}...
+        
+        Saída desejada: Apenas o texto do prompt para o Opus Clip, em português, curto e direto (máximo 2 frases).
+        Exemplo de estilo: "Encontre momentos de alta energia onde ele fala sobre X, focando em conselhos acionáveis e histórias emocionantes."
+      `;
+
+      const result = await model.generateContent({
+        model: "gemini-3-flash-preview",
+        contents: prompt
+      });
+      const text = result.text;
+      setOpusPrompt(text?.trim() || "Não foi possível gerar o prompt.");
+    } catch (error) {
+      console.error("Erro ao gerar prompt:", error);
+      alert("Erro ao gerar prompt com IA.");
+    } finally {
+      setGenerating(false);
+    }
   };
 
   const handleSave = async (e: React.MouseEvent) => {
@@ -159,6 +217,45 @@ export const VideoCard: React.FC<VideoCardProps> = ({ video, onSave, isSaved = f
             </div>
             <span className={`font-mono text-sm font-bold ${scoreColor}`}>{viralScore}</span>
           </div>
+        </div>
+
+        {/* AI Prompt Generator */}
+        <div className="mt-4 pt-3 border-t border-white/5">
+          {!opusPrompt ? (
+            <button
+              onClick={handleGeneratePrompt}
+              disabled={generating}
+              className="w-full flex items-center justify-center gap-2 bg-purple-500/10 hover:bg-purple-500/20 text-purple-400 text-xs font-medium py-2 rounded-lg transition-colors border border-purple-500/20"
+            >
+              {generating ? (
+                <>
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                  Gerando Prompt...
+                </>
+              ) : (
+                <>
+                  <Sparkles className="w-3 h-3" />
+                  Gerar Prompt Opus Clip
+                </>
+              )}
+            </button>
+          ) : (
+            <div className="bg-[#1a1a1a] rounded-lg p-3 border border-purple-500/30 relative group/prompt">
+              <p className="text-[10px] text-gray-400 mb-1 uppercase tracking-wider font-bold text-purple-400 flex items-center gap-1">
+                <Sparkles className="w-3 h-3" /> Prompt Opus Clip
+              </p>
+              <p className="text-xs text-gray-300 italic leading-relaxed pr-6">
+                "{opusPrompt}"
+              </p>
+              <button
+                onClick={handleCopyPrompt}
+                className="absolute top-2 right-2 p-1.5 text-gray-400 hover:text-white bg-black/50 hover:bg-black/80 rounded-md transition-colors"
+                title="Copiar Prompt"
+              >
+                {promptCopied ? <Check className="w-3 h-3 text-green-400" /> : <Copy className="w-3 h-3" />}
+              </button>
+            </div>
+          )}
         </div>
         
         <div className="mt-4 pt-3 border-t border-white/5 flex justify-between items-center">
